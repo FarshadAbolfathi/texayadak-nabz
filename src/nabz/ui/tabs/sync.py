@@ -91,6 +91,10 @@ def row_status_text(item, kind: str, inc_stock: bool = True) -> str:
         return "⚠️ بررسی شود (تغییر قیمت زیاد)"
     if kind == "change":
         link = f" — 🔗 {item.mapped_code}" if item.mapped_code else ""
+        if item.multiplier > 1:
+            link += f" — 📦 ×{item.multiplier}"
+        if item.markup is not None:
+            link += f" — ٪{item.markup.normalize():f}"
         if item.fills_empty_price:
             return "💲 قیمت‌گذاری (روی سایت قیمت نداشت)" + (
                 " + موجودی" if item.stock_changes else "") + link
@@ -154,6 +158,8 @@ class CompareWorker(QObject):
                 update_price=bool(isaco),
                 update_stock=bool(haseb),
                 code_map=self.db.get_code_map(),
+                pack_map=self.db.get_pack_map(),
+                markup_map=self.db.get_markup_map(),
                 compare_names=bool(self.db.get_setting("sync_compare_names", False)),
             )
             fresh = 0
@@ -335,6 +341,13 @@ class SyncTab(QWidget):
             "حذف کرده) کالای متناظر را پیشنهاد می‌دهد تا تأیید کنید.")
         self.match_btn.clicked.connect(self._match_bulk)
         filter_row.addWidget(self.match_btn)
+        self.pack_btn = QPushButton("📦  ضریب و درصد")
+        self.pack_btn.setToolTip(
+            "برای کالاهایی که ایساکو قیمت «تکی» می‌دهد ولی روی سایت «دست ۸تایی» "
+            "یا «۱۶تایی» فروخته می‌شود: قیمت ایساکو × ضریب؛ و درصد سود اختصاصی هر کالا "
+            "(جای درصد کلی). یک بار تعریف می‌شود و در هر سینک اعمال می‌شود.")
+        self.pack_btn.clicked.connect(self._edit_pack)
+        filter_row.addWidget(self.pack_btn)
         self.search = QLineEdit()
         self.search.setPlaceholderText("جستجو با نام یا کد ...")
         self.search.setMaximumWidth(260)
@@ -586,6 +599,44 @@ class SyncTab(QWidget):
 
     def _price_rules(self):
         return price_rules_from_db(self.db)
+
+    def _edit_pack(self) -> None:
+        from ..pack_dialog import PackDialog
+
+        if not getattr(self, "_row_items", None):
+            QMessageBox.information(self, "ضریب و درصد", "اول «دریافت و مقایسه» را بزنید.")
+            return
+        before_pack, before_pct = self.db.get_pack_map(), self.db.get_markup_map()
+        dlg = PackDialog(self._row_items, before_pack, self._price_rules(), parent=self,
+                         markup_map=before_pct)
+        if not dlg.exec():
+            return
+        after_pack, after_pct = dlg.result_map, dlg.result_markup
+        shown = {i.sku for i in dlg._items}      # فقط ردیف‌های نمایش‌داده‌شده به‌روز می‌شوند
+        changed = []
+        for sku in shown:
+            did = False
+            if after_pack.get(sku, 1) != before_pack.get(sku, 1):
+                self.db.set_pack_multiplier(sku, after_pack.get(sku, 1))
+                did = True
+            if after_pct.get(sku) != before_pct.get(sku):
+                self.db.set_product_markup(sku, after_pct.get(sku))
+                did = True
+            if did:
+                changed.append(sku)
+        if not changed:
+            return
+        self.db.log("info", "ضریب/درصد اختصاصی: " + "، ".join(
+            f"{s}×{after_pack.get(s, 1)}"
+            + (f" ({after_pct[s]}٪)" if s in after_pct else "") for s in changed[:30]))
+        answer = QMessageBox.question(
+            self, "ذخیره شد",
+            f"تنظیم {self._fa(len(changed))} محصول ذخیره شد و از این به بعد در سینک دستی و "
+            "خودکار اعمال می‌شود.\n\nهمین الان دوباره مقایسه شود (بدون دانلود "
+            "دوبارهٔ لیست ایساکو)؟",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes:
+            self._fetch(download=False)
 
     def _save_matches(self, chosen: dict[str, str]) -> None:
         for site_sku, isaco_code in chosen.items():

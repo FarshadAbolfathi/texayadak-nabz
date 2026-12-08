@@ -108,6 +108,8 @@ def compute(
     isaco_wholesale: int | None,
     rules: PriceRules,
     current_site_price: int | None = None,
+    multiplier: int = 1,
+    markup_override: Decimal | None = None,
 ) -> PriceResult:
     """قیمت نهایی سایت را از قیمت‌های ایساکو حساب می‌کند.
 
@@ -118,6 +120,14 @@ def compute(
     >>> r = PriceRules(markup_percent=Decimal("15"))
     >>> compute(62_720_000, 68_992_000, 56_000_000, r).price
     7934000
+
+    ``markup_override`` درصد سود اختصاصی همین کالا است و جای درصد کلی را می‌گیرد.
+
+    ``multiplier`` تعداد در دستِ فروش روی سایت است: ایساکو قیمت «یک عدد»
+    را می‌دهد ولی سایت مثلاً «دست ۸تایی» می‌فروشد.
+
+    >>> compute(62_720_000, 68_992_000, 56_000_000, r, multiplier=8).price
+    63473000
     """
     source = {
         PriceBase.VAT: isaco_vat,
@@ -133,8 +143,9 @@ def compute(
             guard=GuardReason.NO_SOURCE_PRICE,
         )
 
-    toman = Decimal(source) / rules.rial_divisor
-    with_markup = toman * (Decimal(100) + rules.markup_percent) / Decimal(100)
+    toman = Decimal(source) / rules.rial_divisor * max(int(multiplier or 1), 1)
+    markup = rules.markup_percent if markup_override is None else markup_override
+    with_markup = toman * (Decimal(100) + markup) / Decimal(100)
     price = round_to_step(with_markup, rules.round_to)
 
     guard = GuardReason.NONE

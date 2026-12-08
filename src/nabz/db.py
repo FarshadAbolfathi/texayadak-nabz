@@ -176,6 +176,21 @@ class Database:
                     created_at REAL NOT NULL
                 );
 
+                -- ضریب تعداد در دست: قیمت ایساکو (تکی) × ضریب = قیمت سایت
+                CREATE TABLE IF NOT EXISTS pack_multiplier (
+                    site_sku   TEXT PRIMARY KEY,
+                    multiplier INTEGER NOT NULL,
+                    note       TEXT,
+                    created_at REAL NOT NULL
+                );
+
+                -- درصد سود اختصاصی هر کالا (جای درصد کلی در هر سینک)
+                CREATE TABLE IF NOT EXISTS product_markup (
+                    site_sku   TEXT PRIMARY KEY,
+                    percent    TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+
                 -- لاگ عمومی برنامه
                 CREATE TABLE IF NOT EXISTS logs (
                     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -353,6 +368,56 @@ class Database:
     def delete_code_map(self, site_sku: str) -> None:
         with self._tx() as conn:
             conn.execute("DELETE FROM code_map WHERE site_sku=?", (site_sku,))
+
+    # -- ضریب تعداد در دست -------------------------------------------
+
+    def set_pack_multiplier(self, site_sku: str, multiplier: int, note: str = "") -> None:
+        """ضریب ۱ یعنی عادی؛ پس ردیف پاک می‌شود."""
+        if int(multiplier) <= 1:
+            self.delete_pack_multiplier(site_sku)
+            return
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO pack_multiplier(site_sku, multiplier, note, created_at) "
+                "VALUES(?,?,?,?) ON CONFLICT(site_sku) DO UPDATE SET "
+                "multiplier=excluded.multiplier, note=excluded.note",
+                (site_sku, int(multiplier), note, time.time()),
+            )
+
+    def get_pack_map(self) -> dict[str, int]:
+        rows = self._conn.execute(
+            "SELECT site_sku, multiplier FROM pack_multiplier"
+        ).fetchall()
+        return {r["site_sku"]: int(r["multiplier"]) for r in rows}
+
+    def delete_pack_multiplier(self, site_sku: str) -> None:
+        with self._tx() as conn:
+            conn.execute("DELETE FROM pack_multiplier WHERE site_sku=?", (site_sku,))
+
+    # -- درصد سود اختصاصی --------------------------------------------
+
+    def set_product_markup(self, site_sku: str, percent) -> None:
+        """``None`` یعنی از درصد کلی استفاده شود (ردیف پاک می‌شود)."""
+        if percent is None:
+            with self._tx() as conn:
+                conn.execute("DELETE FROM product_markup WHERE site_sku=?", (site_sku,))
+            return
+        with self._tx() as conn:
+            conn.execute(
+                "INSERT INTO product_markup(site_sku, percent, created_at) VALUES(?,?,?) "
+                "ON CONFLICT(site_sku) DO UPDATE SET percent=excluded.percent",
+                (site_sku, str(percent), time.time()),
+            )
+
+    def get_markup_map(self) -> dict:
+        from decimal import Decimal, InvalidOperation
+        out = {}
+        for r in self._conn.execute("SELECT site_sku, percent FROM product_markup").fetchall():
+            try:
+                out[r["site_sku"]] = Decimal(r["percent"])
+            except InvalidOperation:
+                continue
+        return out
 
     # -- لاگ -----------------------------------------------------------
 

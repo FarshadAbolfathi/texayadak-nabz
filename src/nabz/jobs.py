@@ -329,6 +329,8 @@ def run_auto_sync(
         update_price=bool(isaco),
         update_stock=bool(haseb),
         code_map=db.get_code_map(),
+        pack_map=db.get_pack_map(),
+        markup_map=db.get_markup_map(),
     )
 
     result = apply_plan(

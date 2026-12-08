@@ -154,6 +154,7 @@ class MainWindow(QMainWindow):
         self._add_lazy_products_tab()
         self._add_lazy_orders_tab()
         self._add_lazy_excel_tab()
+        self._add_lazy_pricelist_tab()
         self._add_lazy_schedule_tab()
         self._add_lazy_reports_tab()
         self.tabs.addTab(self.settings, "⚙️  تنظیمات")
@@ -235,6 +236,11 @@ class MainWindow(QMainWindow):
         from .tabs.orders import OrdersTab
         self.orders = OrdersTab(self.db, self.store)
         self.tabs.addTab(self.orders, "🧾  سفارش‌ها")
+
+    def _add_lazy_pricelist_tab(self) -> None:
+        from .tabs.pricelist import PriceListTab
+        self.pricelist = PriceListTab(self.db, self.store)
+        self.tabs.addTab(self.pricelist, "🤝  لیست قیمت همکاران")
 
     def _add_lazy_excel_tab(self) -> None:
         from .tabs.excel_import import ExcelImportTab

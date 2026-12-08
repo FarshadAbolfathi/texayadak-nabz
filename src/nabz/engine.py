@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from .pricing import GuardReason, PriceResult, PriceRules, compute as compute_price
 from .skucode import normalize
@@ -58,6 +59,10 @@ class SyncItem:
     product_type: str = "simple"
     #: اگر قیمت از «تطبیق تأییدشده» آمده، کد ایساکوی استفاده‌شده
     mapped_code: str = ""
+    #: ضریب تعداد در دست (۱ = عادی)
+    multiplier: int = 1
+    #: درصد سود اختصاصی این کالا (None = درصد کلی)
+    markup: Decimal | None = None
     #: نام پیشنهادی از حاسب (فقط وقتی «مقایسهٔ نام» روشن است و نام فرق دارد)
     new_name: str | None = None
 
@@ -204,6 +209,8 @@ def build_plan(
     update_stock: bool = True,
     code_map: dict[str, str] | None = None,
     compare_names: bool = False,
+    pack_map: dict[str, int] | None = None,
+    markup_map: dict[str, Decimal] | None = None,
 ) -> SyncPlan:
     """برنامهٔ سینک را از سه منبع می‌سازد.
 
@@ -212,6 +219,10 @@ def build_plan(
     :param haseb: موجودی حاسب، «کد نرمال‌شده → کالا».
     :param update_price: اگر خاموش باشد فقط موجودی سینک می‌شود.
     :param update_stock: اگر خاموش باشد فقط قیمت سینک می‌شود.
+    :param pack_map: «کد سایت → ضریب تعداد در دست». قیمت ایساکو (تکی) در این
+        ضریب ضرب می‌شود تا قیمت دست/بستهٔ سایت درست دربیاید.
+    :param markup_map: «کد سایت → درصد سود اختصاصی»؛ برای این کدها جای درصد کلی
+        تنظیمات می‌نشیند.
     :param code_map: تطبیق‌های تأییدشده «کد سایت → کد ایساکو» (وقتی ایساکو
         کد را عوض/کوتاه کرده). کد دقیق همیشه اولویت دارد.
     """
@@ -219,6 +230,8 @@ def build_plan(
     from .new_products import clean_title
 
     code_map = code_map or {}
+    pack_map = pack_map or {}
+    markup_map = markup_map or {}
     plan = SyncPlan()
 
     for product in products:
@@ -250,6 +263,8 @@ def build_plan(
                 isaco_wholesale=isaco_item.wholesale,
                 rules=price_rules,
                 current_site_price=product.price_toman,
+                multiplier=pack_map.get(sku, 1),
+                markup_override=markup_map.get(sku),
             )
             if price_result.guard is not GuardReason.NO_SOURCE_PRICE:
                 new_price = price_result.price
@@ -285,6 +300,8 @@ def build_plan(
                 haseb=haseb_item,
                 product_type=product.type or "simple",
                 mapped_code=mapped_code,
+                multiplier=pack_map.get(sku, 1),
+                markup=markup_map.get(sku),
                 new_name=_name_from_haseb(product.name, haseb_item, clean_title)
                 if compare_names else None,
             )
