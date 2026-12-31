@@ -425,8 +425,10 @@ class SyncTab(QWidget):
         )
         self._downloaded_now = bool(path)
         if not path:
+            err = self.db.get_setting("isaco_download_error", None) or {}
+            reason = f" علت: {err['reason']}" if isinstance(err, dict) and err.get("reason") else ""
             self.status.setText(
-                "دانلود خودکار نشد؛ از فایل تنظیم‌شده استفاده می‌شود (در صورت وجود)."
+                "دانلود خودکار نشد؛ از فایل تنظیم‌شده استفاده می‌شود (در صورت وجود)." + reason
             )
 
     def _on_names_toggled(self, on: bool) -> None:

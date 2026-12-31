@@ -158,6 +158,7 @@ def _download_isaco(db: Database, creds, on_progress) -> str | None:
         from .sources.isaco_browser import IsacoDownloader
     except ImportError as exc:
         _log.warning("موتور مرورگر در دسترس نیست: %s", exc)
+        _record_download_failure(db, f"موتور مرورگر داخلی برنامه در دسترس نیست ({exc})")
         return None
     # دانلود اول در یک فایل جدا انجام و بررسی می‌شود؛ فقط اگر سالم و کامل
     # بود جای لیست قبلی را می‌گیرد. قبلاً مستقیم روی همان فایل (در پوشهٔ
@@ -178,6 +179,7 @@ def _download_isaco(db: Database, creds, on_progress) -> str | None:
         os.replace(path, final)
         db.set_setting("isaco_excel_path", str(final))
         db.set_setting("isaco_downloaded_at", time.time())
+        db.set_setting("isaco_download_error", None)
         _log.info("دانلود خودکار ایساکو موفق: %s (%s قلم)", final, len(items))
         try:
             diff = record_isaco_diff(db, items, folder)
@@ -192,11 +194,18 @@ def _download_isaco(db: Database, creds, on_progress) -> str | None:
     except Exception as exc:  # noqa: BLE001 - هرگز نباید سینک را متوقف کند
         _log.warning("دانلود خودکار ایساکو نشد (لیست قبلی حفظ شد): %s", exc,
                      exc_info=True)
+        _record_download_failure(db, str(exc) or exc.__class__.__name__)
         try:
             staging.unlink(missing_ok=True)
         except OSError:
             pass
         return None
+
+
+def _record_download_failure(db: Database, reason: str) -> None:
+    """علت شکست دانلود را ذخیره می‌کند تا در برنامه دیده شود (نه فقط در فایل لاگ)."""
+    db.set_setting("isaco_download_error", {"at": time.time(), "reason": reason[:300]})
+    db.log("error", f"دانلود خودکار لیست ایساکو نشد: {reason[:300]}")
 
 
 def _fingerprint(items: dict) -> dict[str, str]:
@@ -381,6 +390,9 @@ def isaco_freshness(db: Database, site_skus: set[str], pending_codes: set[str],
     text = (f"لیست ایساکو: دانلود {when}." if not stale else
             f"⚠️ دانلود لیست تازهٔ ایساکو این بار نشد؛ مقایسه با لیست قبلی "
             f"(دانلود {when}) انجام شد.")
+    err = db.get_setting("isaco_download_error", None)
+    if stale and isinstance(err, dict) and err.get("reason"):
+        text += f"  علت: {err['reason']}"
     diff = db.get_setting("isaco_diff", None) or {}
     if diff and not diff.get("first") and _same_day(diff.get("at"), now):
         codes = set(diff.get("today_codes") or diff.get("codes") or [])

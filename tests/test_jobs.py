@@ -311,3 +311,17 @@ class TestNewProductsNotice:
         result = run_auto_sync(db, store, woo=woo, update_price=False)
         # قیمت خاموش و حاسبی هم نیست → منبعی برای سینک نیست
         assert not result.ok
+
+
+def test_freshness_shows_download_failure_reason(tmp_path):
+    import time
+    from nabz.db import Database
+    from nabz.jobs import _record_download_failure, isaco_freshness
+    db = Database(tmp_path / "f.db")
+    db.set_setting("isaco_downloaded_at", time.time() - 40 * 86400)
+    _record_download_failure(db, "دکمهٔ دانلود اکسل پیدا نشد")
+    text, stale = isaco_freshness(db, set(), set(), downloaded_now=False)
+    assert stale and "علت: دکمهٔ دانلود اکسل پیدا نشد" in text
+    assert any("دانلود خودکار لیست ایساکو نشد" in l["message"] for l in db.recent_logs(5))
+    text, stale = isaco_freshness(db, set(), set(), downloaded_now=True)
+    assert not stale and "علت" not in text
