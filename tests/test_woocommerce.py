@@ -275,3 +275,20 @@ class TestMedia:
         client = WooClient(config, session=FakeSession([]))
         with pytest.raises(WooError, match="رمز برنامه"):
             client.upload_media(str(tmp_path / "a.jpg"))
+
+
+def test_network_error_hides_credentials(monkeypatch):
+    import requests
+    from nabz.targets.woocommerce import WooClient, WooConfig, WooError
+
+    client = WooClient(WooConfig(base_url="https://x.example", consumer_key="ck_SECRETKEY",
+                                 consumer_secret="cs_SECRETVAL", retries=2, backoff=0))
+
+    def boom(*a, **k):
+        raise requests.ConnectionError(
+            "url: /p?consumer_key=ck_SECRETKEY&consumer_secret=cs_SECRETVAL&x=1 getaddrinfo failed")
+    monkeypatch.setattr(client._session, "request", boom)
+    with pytest.raises(WooError) as e:
+        client.fetch_products()
+    text = str(e.value)
+    assert "SECRET" not in text and "consumer_key=***" in text and "DNS" in text

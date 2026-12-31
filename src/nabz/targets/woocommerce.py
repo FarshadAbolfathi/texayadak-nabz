@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import re
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -27,6 +28,18 @@ BATCH_LIMIT = 100
 
 #: بیشترین تعداد محصول در هر صفحهٔ خواندن.
 PAGE_SIZE = 100
+
+
+_SECRET_RE = re.compile(r"(consumer_(?:key|secret)=)[^&\s'\")]+", re.IGNORECASE)
+
+
+def redact(text: object) -> str:
+    """کلید و رمز ووکامرس را از متن خطا پاک می‌کند (خطاهای requests آدرس کامل را دارند).
+
+    >>> redact("GET /x?consumer_key=ck_abc&consumer_secret=cs_def&page=1")
+    'GET /x?consumer_key=***&consumer_secret=***&page=1'
+    """
+    return _SECRET_RE.sub(r"\1***", str(text))
 
 
 class WooError(RuntimeError):
@@ -169,17 +182,17 @@ class WooClient:
                 response = self._session.request(method, self._url(path), **kwargs)
             except requests.RequestException as exc:
                 last_error = exc
-                _log.warning("خطای شبکه در %s %s: %s", method, path, exc)
+                _log.warning("خطای شبکه در %s %s: %s", method, path, redact(exc))
             else:
                 if response.status_code < 500:
                     if not response.ok:
                         _log.error(
                             "%s %s → %s | %s", method, path,
-                            response.status_code, response.text[:300],
+                            response.status_code, redact(response.text[:300]),
                         )
                         raise WooError(
                             f"{method} {path} → {response.status_code}: "
-                            f"{response.text[:300]}"
+                            f"{redact(response.text[:300])}"
                         )
                     return response
                 last_error = WooError(
@@ -192,7 +205,12 @@ class WooClient:
                 time.sleep(delay)
                 delay *= 2
 
-        raise WooError(f"{method} {path} پس از {self.config.retries} تلاش ناموفق ماند: {last_error}")
+        detail = redact(last_error)
+        hint = ""
+        if isinstance(last_error, requests.ConnectionError):
+            hint = " — اتصال اینترنت یا DNS این کامپیوتر را بررسی کنید."
+        raise WooError(
+            f"{method} {path} پس از {self.config.retries} تلاش ناموفق ماند: {detail}{hint}")
 
     # -- خواندن محصولات ------------------------------------------------
 
