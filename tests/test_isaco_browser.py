@@ -33,3 +33,8 @@ class TestExcelJs:
         js = _js_click_excel()
         assert "disabled" in js
         assert "btn-disabled" in js
+
+    def test_non_force_waits_while_disabled(self):
+        assert "!false" in _js_click_excel(False)
+        assert "!true" in _js_click_excel(True)
+        assert "'disabled'" in _js_click_excel(False)

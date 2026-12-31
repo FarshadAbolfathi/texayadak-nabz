@@ -72,11 +72,13 @@ def _js_fill_login(scus: str, username: str, password: str) -> str:
     """
 
 
-def _js_click_excel() -> str:
+def _js_click_excel(force: bool = True) -> str:
     """جاوااسکریپت کلیک روی دکمهٔ دانلود اکسل لیست قیمت.
 
     سه راه برای یافتن دکمه: آیکون اکسل، مسیر صفحه، و جستجوی متنی.
-    کلاس ``btn-disabled`` گاهی ظاهری است؛ اگر دکمه پیدا شد، کلیک می‌کنیم.
+    کلاس ``btn-disabled`` گاهی ظاهری است. با ``force=False`` اگر دکمه هنوز
+    غیرفعال باشد کلیک نمی‌کند و ``'disabled'`` برمی‌گرداند (تا صبر کنیم
+    صفحه دادهٔ خود را بگیرد)؛ با ``force=True`` محدودیت را برمی‌دارد و کلیک می‌کند.
     """
     import json
 
@@ -92,6 +94,8 @@ def _js_click_excel() -> str:
                 || b.textContent.indexOf('اکسل') > -1; }});
         }}
         if (!btn) return 'excel-button-not-found';
+        var isDisabled = btn.disabled || btn.classList.contains('btn-disabled');
+        if (isDisabled && !{'true' if force else 'false'}) return 'disabled';
         // برخی نسخه‌ها disabled ظاهری دارند؛ محدودیت را برمی‌داریم و کلیک می‌کنیم
         btn.disabled = false;
         btn.classList.remove('btn-disabled');
@@ -145,6 +149,8 @@ class IsacoDownloader:
 
         class MainPage(QWebEnginePage):
             def createWindow(self, _window_type):
+                state["report_started"] = True
+                state["step"] = "رندر گزارش (پنجرهٔ b2brep)"
                 downloader._emit("در حال آماده‌سازی گزارش (چند لحظه صبر کنید) ...")
                 popup_view = QWebEngineView()
                 popup_views.append(popup_view)
@@ -160,6 +166,8 @@ class IsacoDownloader:
             # handler های قبلی که هنوز به profile مشترک وصل‌اند)
             if self._done or self._result_path:
                 return
+            state["report_started"] = True
+            state["step"] = "دانلود فایل"
             item.setDownloadDirectory(str(dest_path.parent))
             item.setDownloadFileName(dest_path.name)
             item.accept()
@@ -182,7 +190,9 @@ class IsacoDownloader:
 
         profile.downloadRequested.connect(on_download)
 
-        state = {"auth_checked": False, "clicked": False, "on_pricelist": False}
+        state = {"auth_checked": False, "clicked": False, "on_pricelist": False,
+                 "step": "باز کردن صفحهٔ ورود", "waits": 0, "clicks": 0,
+                 "report_started": False}
 
         def fail(msg: str) -> None:
             if not self._done:
@@ -197,6 +207,7 @@ class IsacoDownloader:
             if "PriceList" in url:
                 if not state["clicked"]:
                     state["clicked"] = True
+                    state["step"] = "لود صفحهٔ لیست قیمت"
                     self._emit("در حال باز کردن لیست قیمت ...")
                     QTimer.singleShot(8000, try_click_excel)
                 return
@@ -214,6 +225,7 @@ class IsacoDownloader:
 
         def handle_auth_check(has_login_form) -> None:
             if has_login_form:
+                state["step"] = "ورود (لاگین)"
                 self._emit("در حال ورود به ایساکو ...")
                 page.runJavaScript(
                     _js_fill_login(self.scus, self.username, self.password),
@@ -237,22 +249,50 @@ class IsacoDownloader:
             QTimer.singleShot(4000, go_to_pricelist)
 
         def try_click_excel() -> None:
-            self._emit("در حال کلیک روی دکمهٔ دانلود اکسل ...")
-            page.runJavaScript(_js_click_excel(), handle_excel_result)
+            if self._done:
+                return
+            # تا ~۹۰ ثانیه صبر می‌کنیم دکمه فعال شود (دادهٔ صفحه لود شود)؛
+            # بعد از آن اجباری کلیک می‌کنیم.
+            force = state["waits"] >= 45
+            state["step"] = "کلیک روی دکمهٔ اکسل"
+            page.runJavaScript(_js_click_excel(force), handle_excel_result)
 
         def handle_excel_result(result) -> None:
+            if self._done:
+                return
+            if result == "disabled":
+                state["waits"] += 1
+                state["step"] = "انتظار برای فعال شدن دکمهٔ اکسل"
+                if state["waits"] == 1:
+                    self._emit("دکمهٔ اکسل هنوز غیرفعال است؛ صبر می‌کنیم ...")
+                QTimer.singleShot(2000, try_click_excel)
+                return
             if result == "ok":
+                state["clicks"] += 1
+                state["step"] = "انتظار برای ساخت گزارش/دانلود"
                 self._emit(
                     "گزارش در حال آماده‌سازی است؛ برای ۴۶ هزار قلم ممکن است "
                     "تا یک دقیقه طول بکشد ..."
                 )
+                # اگر تا ۶۰ ثانیه نه پنجرهٔ گزارش باز شد نه دانلود شروع شد،
+                # دوباره کلیک کن (حداکثر ۲ بار)
+                QTimer.singleShot(60_000, retry_click)
                 return  # منتظر رویداد دانلود می‌مانیم
             fail(f"دکمهٔ دانلود اکسل پیدا نشد: {result}")
+
+        def retry_click() -> None:
+            if self._done or state["report_started"] or self._result_path:
+                return
+            if state["clicks"] < 3:
+                self._emit("گزارش شروع نشد؛ دوباره کلیک می‌کنیم ...")
+                page.runJavaScript(_js_click_excel(True), handle_excel_result)
 
         view.loadFinished.connect(on_load_finished)
         view.setUrl(QUrl(LOGIN_URL))
 
-        QTimer.singleShot(timeout_s * 1000, lambda: fail("زمان دانلود به پایان رسید"))
+        QTimer.singleShot(timeout_s * 1000, lambda: fail(
+            f"زمان دانلود به پایان رسید (گیر کرده در مرحلهٔ: {state['step']}؛ "
+            f"صفحه: {view.url().toString()[:80]})"))
 
         loop.exec()
         # قطع handler از profile مشترک تا در دانلود بعدی تداخل نکند
