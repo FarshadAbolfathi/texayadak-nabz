@@ -72,3 +72,17 @@ def test_db_markup_map(tmp_path):
     assert db.get_markup_map() == {"A": Decimal("12.5"), "B": Decimal("-5"), "C": Decimal(0)}
     db.set_product_markup("A", None)
     assert "A" not in db.get_markup_map()
+
+
+def test_explain_price_mentions_steps():
+    from nabz.engine import explain_price
+    rules = PriceRules(markup_percent=Decimal("10"), round_to=1000, max_change_percent=Decimal(0))
+    code = "0170700821"
+    plan = build_plan([_prod()], {code: _isaco()}, {}, rules, StockRules(), update_stock=False,
+                      pack_map={code: 2}, markup_map={code: Decimal(5)})
+    text = explain_price(plan.items[0], rules)
+    assert "ضریب تعداد" in text and "اختصاصی" in text and "رند" in text
+    plain = build_plan([_prod()], {code: _isaco()}, {}, rules, StockRules(), update_stock=False)
+    assert "کلی" in explain_price(plain.items[0], rules)
+    nomatch = build_plan([_prod()], {}, {}, rules, StockRules(), update_stock=False)
+    assert "نشده" in explain_price(nomatch.items[0], rules)

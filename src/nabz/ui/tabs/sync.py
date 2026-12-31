@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 
 from ...config import CredentialStore
 from ...db import Database
-from ...engine import MatchStatus, SyncPlan, build_plan
+from ...engine import MatchStatus, SyncPlan, build_plan, explain_price
 from ...runner import apply_plan, rollback_run
 from ...sources.haseb_dbf import load_products as load_haseb
 from ...sources.isaco_excel import load as load_isaco
@@ -496,6 +496,7 @@ class SyncTab(QWidget):
         self.table.setUpdatesEnabled(False)
         self.table.setRowCount(len(pairs))
         code_font = self._code_font()
+        rules = self._price_rules()
         for r, (kind, item) in enumerate(pairs):
             new_price_raw = "" if item.new_price is None else str(item.new_price)
             new_stock_raw = "" if item.new_stock is None else str(item.new_stock)
@@ -519,6 +520,8 @@ class SyncTab(QWidget):
                     cell.setToolTip(f"{text}\nدابل‌کلیک: کپی کد")
                 if c == self.COL_NAME:
                     cell.setToolTip(text)
+                if c == self.COL_NEW_PRICE and item.price_result is not None:
+                    cell.setToolTip(explain_price(item, rules))
                 if bg is not None:
                     cell.setBackground(bg)
                 if c == self.COL_STATUS:

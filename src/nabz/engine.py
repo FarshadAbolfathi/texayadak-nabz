@@ -308,3 +308,58 @@ def build_plan(
         )
 
     return plan
+
+
+_BASE_FA = {"vat": "با ارزش افزوده", "retail": "مصرف‌کننده", "wholesale": "فی فروش (عمده)"}
+_GUARD_FA = {
+    "too_big_change": "⚠️ تغییر از سقف مجاز بیشتر است؛ دستی تأیید شود",
+    "below_min": "⚠️ کمتر از کف قیمت",
+    "above_max": "⚠️ بیشتر از سقف قیمت",
+}
+
+
+def explain_price(item: SyncItem, rules: PriceRules) -> str:
+    """توضیح گام‌به‌گامِ قیمت جدید؛ برای tooltip جدول سینک.
+
+    >>> from decimal import Decimal
+    >>> from nabz.pricing import PriceRules, compute
+    >>> from nabz.sources.isaco_excel import IsacoItem
+    >>> r = PriceRules(markup_percent=Decimal(10), round_to=1000)
+    >>> i = IsacoItem("1", "x", "", "عدد", 1, 53_760_000, 59_136_000, 48_000_000)
+    >>> pr = compute(i.retail, i.vat, i.wholesale, r, multiplier=2)
+    >>> it = SyncItem(1, "1", "x", MatchStatus.OK, price_result=pr, new_price=pr.price,
+    ...               isaco=i, multiplier=2)
+    >>> "۲" in explain_price(it, r) and "۱۳٬۰۱۱٬۰۰۰" in explain_price(it, r)
+    True
+    """
+    from .jalali import fa_digits
+
+    pr = item.price_result
+    if pr is None or item.isaco is None:
+        return "قیمتی از ایساکو محاسبه نشده (کد در لیست ایساکو نیست یا قیمت ندارد)."
+
+    def n(value) -> str:
+        return fa_digits(f"{int(value):,}".replace(",", "٬"))
+
+    markup = rules.markup_percent if item.markup is None else item.markup
+    toman = Decimal(pr.base_rial) / rules.rial_divisor
+    lines = []
+    if item.mapped_code:
+        lines.append(f"کد ایساکوی تطبیق‌داده‌شده: {item.mapped_code}")
+    lines.append(f"قیمت ایساکو ({_BASE_FA.get(rules.base.value, rules.base.value)}): "
+                 f"{n(pr.base_rial)} ریال")
+    lines.append(f"÷ {fa_digits(rules.rial_divisor)} (ریال به تومان) = {n(toman)} تومان")
+    step = toman
+    if item.multiplier > 1:
+        step = toman * item.multiplier
+        lines.append(f"× ضریب تعداد در دست {fa_digits(item.multiplier)} = {n(step)}")
+    kind = "درصد سود اختصاصی این کالا" if item.markup is not None else "درصد سود کلی"
+    pct = fa_digits(format(markup.normalize(), "f"))
+    lines.append(f"× (۱ + {pct}٪) [{kind}] = {n(pr.before_round)}")
+    if rules.round_to:
+        lines.append(f"رند به {n(rules.round_to)} ← {n(pr.price)} تومان")
+    else:
+        lines.append(f"قیمت نهایی: {n(pr.price)} تومان")
+    if pr.guard.value in _GUARD_FA:
+        lines.append(_GUARD_FA[pr.guard.value])
+    return "\n".join(lines)
