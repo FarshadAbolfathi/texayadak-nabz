@@ -207,7 +207,7 @@ class Database:
             )
             # افزودنی‌های بعدی به جدول‌ها (برای دیتابیس‌های قدیمی هم امن و تکرارپذیر)
             existing = {r["name"] for r in conn.execute("PRAGMA table_info(snapshots)")}
-            for column in ("old_name", "new_name"):       # بازگرداندن نام محصول
+            for column in ("old_name", "new_name", "price_note"):   # نام محصول + دلیل قیمت
                 if column not in existing:
                     conn.execute(f"ALTER TABLE snapshots ADD COLUMN {column} TEXT")
 
@@ -287,12 +287,12 @@ class Database:
             conn.execute(
                 "INSERT INTO snapshots(run_id, product_id, sku, old_price, "
                 "new_price, old_stock, new_stock, old_status, new_status, applied, "
-                "old_name, new_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "old_name, new_name, price_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id, snap.product_id, snap.sku, snap.old_price,
                     snap.new_price, snap.old_stock, snap.new_stock,
                     snap.old_status, snap.new_status, int(snap.applied),
-                    snap.old_name, snap.new_name,
+                    snap.old_name, snap.new_name, snap.price_note,
                 ),
             )
 
@@ -301,12 +301,12 @@ class Database:
             conn.executemany(
                 "INSERT INTO snapshots(run_id, product_id, sku, old_price, "
                 "new_price, old_stock, new_stock, old_status, new_status, applied, "
-                "old_name, new_name) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "old_name, new_name, price_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 [
                     (
                         run_id, s.product_id, s.sku, s.old_price, s.new_price,
                         s.old_stock, s.new_stock, s.old_status, s.new_status,
-                        int(s.applied), s.old_name, s.new_name,
+                        int(s.applied), s.old_name, s.new_name, s.price_note,
                     )
                     for s in snaps
                 ],
@@ -333,6 +333,13 @@ class Database:
             conn.execute(
                 "UPDATE runs SET status='rolled_back' WHERE id=?", (run_id,)
             )
+
+    def run_snapshots(self, run_id: int) -> list[dict]:
+        """تغییرات ثبت‌شدهٔ یک اجرا (برای نمایش در گزارش‌ها)."""
+        rows = self._conn.execute(
+            "SELECT * FROM snapshots WHERE run_id=? ORDER BY id", (run_id,)
+        ).fetchall()
+        return [dict(r) for r in rows]
 
     def recent_runs(self, limit: int = 50) -> list[dict]:
         rows = self._conn.execute(
@@ -467,6 +474,8 @@ class Snapshot:
     applied: bool = False
     old_name: str | None = None
     new_name: str | None = None
+    #: توضیح گام‌به‌گام چرایی قیمت جدید (مبنا، ضریب، درصد، رند)
+    price_note: str | None = None
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> "Snapshot":
@@ -482,6 +491,7 @@ class Snapshot:
             applied=bool(row["applied"]),
             old_name=row["old_name"] if "old_name" in row.keys() else None,
             new_name=row["new_name"] if "new_name" in row.keys() else None,
+            price_note=row["price_note"] if "price_note" in row.keys() else None,
         )
 
     def to_woo_revert(self) -> dict:

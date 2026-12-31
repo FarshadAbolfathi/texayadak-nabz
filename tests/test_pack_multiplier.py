@@ -86,3 +86,29 @@ def test_explain_price_mentions_steps():
     assert "کلی" in explain_price(plain.items[0], rules)
     nomatch = build_plan([_prod()], {}, {}, rules, StockRules(), update_stock=False)
     assert "نشده" in explain_price(nomatch.items[0], rules)
+
+
+def test_run_records_price_reason(tmp_path):
+    from nabz.runner import _plan_to_snapshots
+    rules = PriceRules(markup_percent=Decimal("10"), round_to=1000, max_change_percent=Decimal(0))
+    code = "0170700821"
+    plan = build_plan([_prod("50000")], {code: _isaco()}, {}, rules, StockRules(),
+                      update_stock=False, pack_map={code: 2})
+    snaps = _plan_to_snapshots(plan, {1})
+    assert snaps and "ضریب تعداد" in snaps[0].price_note
+    db = Database(tmp_path / "r.db")
+    run = db.start_run("auto")
+    db.record_snapshots(run, snaps)
+    rows = db.run_snapshots(run)
+    assert rows[0]["price_note"] == snaps[0].price_note
+    assert db.rollback_data(run)[0].price_note == snaps[0].price_note
+
+
+def test_details_dialog_and_reports_tab(tmp_path):
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from nabz.ui.run_details_dialog import RunDetailsDialog
+    dlg = RunDetailsDialog(3, [{"sku": "A", "old_price": "100", "new_price": "200",
+                                "old_stock": 1, "new_stock": 2, "applied": 1,
+                                "price_note": "الف\nب"}])
+    assert dlg.table.rowCount() == 1 and "الف" in dlg.table.item(0, 6).text()

@@ -64,6 +64,10 @@ class ReportsTab(QWidget):
         refresh = QPushButton("🔄  به‌روزرسانی")
         refresh.clicked.connect(self.refresh)
         buttons.addWidget(refresh)
+        self.details_btn = QPushButton("🔍  جزئیات اجرای انتخاب‌شده")
+        self.details_btn.setToolTip("هر محصول تغییرکرده با قیمت قبل/بعد و دلیل قیمت (دابل‌کلیک روی ردیف هم کار می‌کند)")
+        self.details_btn.clicked.connect(self._show_details)
+        buttons.addWidget(self.details_btn)
         self.clear_btn = QPushButton("🗑  پاک کردن گزارش‌ها و رویدادها")
         self.clear_btn.setObjectName("Danger")
         self.clear_btn.clicked.connect(self._clear)
@@ -80,6 +84,7 @@ class ReportsTab(QWidget):
             1, QHeaderView.ResizeMode.Stretch
         )
         make_copyable(self.table)
+        self.table.cellDoubleClicked.connect(lambda *_: self._show_details())
         layout.addWidget(self.table, 1)
 
         logs_header = QLabel("رویدادها")
@@ -139,7 +144,19 @@ class ReportsTab(QWidget):
                 cell = QTableWidgetItem(text)
                 if c != 1:
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if c == 0:
+                    cell.setData(Qt.ItemDataRole.UserRole, run["id"])
                 self.table.setItem(r, c, cell)
+
+    def _show_details(self) -> None:
+        row = self.table.currentRow()
+        item = self.table.item(row, 0) if row >= 0 else None
+        if item is None:
+            QMessageBox.information(self, "جزئیات", "اول یک اجرا را از جدول انتخاب کنید.")
+            return
+        run_id = item.data(Qt.ItemDataRole.UserRole)
+        from ..run_details_dialog import RunDetailsDialog
+        RunDetailsDialog(run_id, self.db.run_snapshots(run_id), parent=self).exec()
 
     def _refresh_logs(self) -> None:
         logs = self.db.recent_logs(200)

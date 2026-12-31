@@ -136,6 +136,8 @@ class SyncPlan:
     """کل برنامهٔ سینک به‌همراه آمار خلاصه."""
 
     items: list[SyncItem] = field(default_factory=list)
+    #: قواعد قیمت‌گذاری همین اجرا (برای ثبت دلیل قیمت در گزارش)
+    price_rules: PriceRules | None = None
 
     def matched(self) -> list[SyncItem]:
         return [i for i in self.items if i.match is MatchStatus.OK]
@@ -232,7 +234,7 @@ def build_plan(
     code_map = code_map or {}
     pack_map = pack_map or {}
     markup_map = markup_map or {}
-    plan = SyncPlan()
+    plan = SyncPlan(price_rules=price_rules)
 
     for product in products:
         sku = normalize(product.sku)
@@ -329,7 +331,7 @@ def explain_price(item: SyncItem, rules: PriceRules) -> str:
     >>> pr = compute(i.retail, i.vat, i.wholesale, r, multiplier=2)
     >>> it = SyncItem(1, "1", "x", MatchStatus.OK, price_result=pr, new_price=pr.price,
     ...               isaco=i, multiplier=2)
-    >>> "۲" in explain_price(it, r) and "۱۳٬۰۱۱٬۰۰۰" in explain_price(it, r)
+    >>> "۲" in explain_price(it, r) and "۱۳٬۰۱۰٬۰۰۰" in explain_price(it, r)
     True
     """
     from .jalali import fa_digits

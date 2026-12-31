@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .db import Database, Snapshot
-from .engine import SyncPlan
+from .engine import SyncPlan, explain_price
 from .targets.woocommerce import BatchOutcome, WooClient
 
 
@@ -49,6 +49,8 @@ def _plan_to_snapshots(plan: SyncPlan, applied_ids: set[int]) -> list[Snapshot]:
                 ),
                 new_status=item.stock_result.status.value if item.stock_result else None,
                 applied=item.product_id in applied_ids,
+                price_note=(explain_price(item, plan.price_rules)
+                            if item.price_changes and plan.price_rules else None),
             )
         )
     return snaps
